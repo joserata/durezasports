@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Uniforme (Camiseta y Pantaloneta)</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; }
+    .container { display: flex; justify-content: center; gap: 30px; margin-top: 20px; }
+    .left { width: 45%; }
+    .section { margin: 20px auto; padding: 15px; background: #fff; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+    h2 { margin-bottom: 10px; text-align: center; }
+    canvas { border: 1px solid #333; display: block; margin: 10px auto; max-width: 100%; }
+    .palette { display: flex; justify-content: center; flex-wrap: wrap; margin: 10px 0; }
+    .color-box { width: 40px; height: 40px; cursor: pointer; margin: 5px; border: 1px solid #000; }
+    .btn { margin: 5px; padding: 6px 12px; border: none; border-radius: 5px; cursor: pointer; font-size: 13px; }
+    .btn-reset { background: #d9534f; color: white; }
+    .right { width: 45%; background: #fff; padding: 15px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); text-align: center; }
+  </style>
+</head>
+<body>
+  <h1 style="text-align:center;">🎨 Diseñador de Uniformes</h1>
+
+  <div class="container">
+    <!-- Lado izquierdo (camiseta y pantaloneta) -->
+    <div class="left">
+      <!-- Sección camiseta -->
+      <div class="section">
+        <h2>Camiseta</h2>
+        <input type="file" id="uploadCamiseta" accept="image/*"><br>
+        <canvas id="canvasCamiseta" width="300" height="200"></canvas>
+        <div id="paletteCamiseta" class="palette"></div>
+        <button class="btn btn-reset" id="resetCamiseta">🔄 Reestablecer Camiseta</button>
+      </div>
+
+      <!-- Sección pantaloneta -->
+      <div class="section">
+        <h2>Pantaloneta</h2>
+        <input type="file" id="uploadPantaloneta" accept="image/*"><br>
+        <canvas id="canvasPantaloneta" width="300" height="200"></canvas>
+        <div id="palettePantaloneta" class="palette"></div>
+        <button class="btn btn-reset" id="resetPantaloneta">🔄 Reestablecer Pantaloneta</button>
+      </div>
+    </div>
+
+    <!-- Lado derecho (vista previa uniforme) -->
+    <div class="right">
+      <h2>Vista previa del uniforme</h2>
+      <canvas id="canvasUniforme" width="300" height="400"></canvas>
+    </div>
+  </div>
+
+  <!-- Librería Color Thief -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.2/color-thief.umd.js"></script>
+  <script>
+    let camisetaDataURL = null;
+    let pantalonetaDataURL = null;
+
+    // Función general para inicializar cada sección
+    function initSection(uploadId, canvasId, paletteId, resetId, type) {
+      const upload = document.getElementById(uploadId);
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext('2d');
+      const paletteDiv = document.getElementById(paletteId);
+      const resetBtn = document.getElementById(resetId);
+
+      let img = new Image();
+      let imgOriginal = null;
+      let colors = [];
+
+      upload.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(event) {
+          img = new Image();
+          img.onload = function() {
+            canvas.width = img.width > 300 ? 300 : img.width;
+            canvas.height = img.height * (canvas.width / img.width);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            imgOriginal = new Image();
+            imgOriginal.src = canvas.toDataURL();
+
+            saveSection(type, imgOriginal.src);
+            extractColors();
+          };
+          img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      function extractColors() {
+        const colorThief = new ColorThief();
+        colors = colorThief.getPalette(img, 5);
+
+        paletteDiv.innerHTML = '';
+        colors.forEach((color) => {
+          const hex = rgbToHex(color[0], color[1], color[2]);
+          const div = document.createElement('div');
+          div.className = 'color-box';
+          div.style.backgroundColor = hex;
+
+          div.addEventListener('click', () => changeColor(color));
+          paletteDiv.appendChild(div);
+        });
+      }
+
+      function changeColor(oldColor) {
+        const input = document.createElement('input');
+        input.type = 'color';
+        input.value = rgbToHex(...oldColor);
+        input.click();
+
+        input.addEventListener('input', () => {
+          const newColor = hexToRgb(input.value);
+          replaceColor(oldColor, newColor);
+        });
+      }
+
+      function replaceColor(oldColor, newColor) {
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imageData.data;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i+1], b = data[i+2];
+          const dist = Math.sqrt(
+            Math.pow(r - oldColor[0], 2) +
+            Math.pow(g - oldColor[1], 2) +
+            Math.pow(b - oldColor[2], 2)
+          );
+          if (dist < 50) {
+            data[i] = newColor[0];
+            data[i+1] = newColor[1];
+            data[i+2] = newColor[2];
+          }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        saveSection(type, canvas.toDataURL());
+      }
+
+      resetBtn.addEventListener('click', () => {
+        if (imgOriginal) {
+          const restoreImg = new Image();
+          restoreImg.onload = function() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(restoreImg, 0, 0, canvas.width, canvas.height);
+            saveSection(type, imgOriginal.src);
+          };
+          restoreImg.src = imgOriginal.src;
+        }
+      });
+
+      function rgbToHex(r, g, b) {
+        return "#" + [r, g, b].map(x => {
+          const hex = x.toString(16);
+          return hex.length === 1 ? "0" + hex : hex;
+        }).join('');
+      }
+
+      function hexToRgb(hex) {
+        const bigint = parseInt(hex.slice(1), 16);
+        return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
+      }
+    }
+
+    // Guardar dataURL de camiseta o pantaloneta y actualizar uniforme
+    function saveSection(type, dataURL) {
+      if (type === "camiseta") camisetaDataURL = dataURL;
+      if (type === "pantaloneta") pantalonetaDataURL = dataURL;
+      drawUniform();
+    }
+
+    // Dibujar uniforme combinado
+    function drawUniform() {
+      const canvasUniforme = document.getElementById("canvasUniforme");
+      const ctxU = canvasUniforme.getContext("2d");
+      ctxU.clearRect(0, 0, canvasUniforme.width, canvasUniforme.height);
+
+      if (camisetaDataURL) {
+        const imgC = new Image();
+        imgC.onload = () => {
+          ctxU.drawImage(imgC, 0, 0, canvasUniforme.width, canvasUniforme.height / 2);
+        };
+        imgC.src = camisetaDataURL;
+      }
+
+      if (pantalonetaDataURL) {
+        const imgP = new Image();
+        imgP.onload = () => {
+          ctxU.drawImage(imgP, 0, canvasUniforme.height / 2, canvasUniforme.width, canvasUniforme.height / 2);
+        };
+        imgP.src = pantalonetaDataURL;
+      }
+    }
+
+    // Inicializar ambas secciones
+    initSection("uploadCamiseta", "canvasCamiseta", "paletteCamiseta", "resetCamiseta", "camiseta");
+    initSection("uploadPantaloneta", "canvasPantaloneta", "palettePantaloneta", "resetPantaloneta", "pantaloneta");
+  </script>
+</body>
+</html>

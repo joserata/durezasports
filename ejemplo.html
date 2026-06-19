@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Detector de Colores</title>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; background: #f4f4f4; }
+    #canvas { border: 1px solid #333; margin-top: 10px; }
+    .palette { display: flex; justify-content: center; margin: 20px 0; }
+    .color-box { width: 50px; height: 50px; cursor: pointer; margin: 5px; border: 1px solid #000; }
+  </style>
+</head>
+<body>
+  <h1>🎨 Detector y Editor de Colores</h1>
+
+  <input type="file" id="upload" accept="image/*">
+  <br>
+  <canvas id="canvas" width="600" height="400"></canvas>
+
+  <div id="palette" class="palette"></div>
+
+  <!-- Librería Color Thief -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.2/color-thief.umd.js"></script>
+  <script>
+    const upload = document.getElementById('upload');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const paletteDiv = document.getElementById('palette');
+
+    let img = new Image();
+    let colors = [];
+
+    upload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(event) {
+        img = new Image();
+        img.onload = function() {
+          canvas.width = img.width > 600 ? 600 : img.width;
+          canvas.height = img.height * (canvas.width / img.width);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          extractColors();
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function extractColors() {
+      const colorThief = new ColorThief();
+      colors = colorThief.getPalette(img, 6); // Detecta 6 colores
+
+      paletteDiv.innerHTML = '';
+      colors.forEach((color, index) => {
+        const hex = rgbToHex(color[0], color[1], color[2]);
+        const div = document.createElement('div');
+        div.className = 'color-box';
+        div.style.backgroundColor = hex;
+
+        // Permitir cambiar color
+        div.addEventListener('click', () => changeColor(index, color));
+        paletteDiv.appendChild(div);
+      });
+    }
+
+    function changeColor(index, oldColor) {
+      const input = document.createElement('input');
+      input.type = 'color';
+      input.value = rgbToHex(...oldColor);
+      input.click();
+
+      input.addEventListener('input', () => {
+        const newColor = hexToRgb(input.value);
+        replaceColor(oldColor, newColor);
+      });
+    }
+
+    function replaceColor(oldColor, newColor) {
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imageData.data;
+
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i+1], b = data[i+2];
+        const dist = Math.sqrt(
+          Math.pow(r - oldColor[0], 2) +
+          Math.pow(g - oldColor[1], 2) +
+          Math.pow(b - oldColor[2], 2)
+        );
+        if (dist < 50) { // umbral
+          data[i] = newColor[0];
+          data[i+1] = newColor[1];
+          data[i+2] = newColor[2];
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function rgbToHex(r, g, b) {
+      return "#" + [r, g, b].map(x => {
+        const hex = x.toString(16);
+        return hex.length === 1 ? "0" + hex : hex;
+      }).join('');
+    }
+
+    function hexToRgb(hex) {
+      const bigint = parseInt(hex.slice(1), 16);
+      return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255];
+    }
+  </script>
+</body>
+</html>
